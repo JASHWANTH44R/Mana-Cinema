@@ -28,18 +28,50 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val GLOBAL_DOC = "global"
+private const val ADMIN_TAG = "AdminCheck"
+private const val BOOTSTRAP_ADMIN_EMAIL = "infinityauto5o@gmail.com"
+
+data class AdminCheckResult(
+    val isAdmin: Boolean,
+    val detail: String,
+)
 
 class FirestoreRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth,
 ) {
+    companion object {
+        /**
+         * Evaluates only server-verified Firebase Auth properties / JWT claims —
+         * never client-editable Firestore user profile fields.
+         */
+        fun isVerifiedBootstrapAdmin(
+            user: FirebaseUser,
+            tokenClaims: Map<String, Any?>? = null,
+        ): Boolean {
+            val tokenEmail = (tokenClaims?.get("email") as? String)?.trim()
+            val tokenVerified = tokenClaims?.get("email_verified") == true
+            if (tokenEmail.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) && tokenVerified) {
+                return true
+            }
+            val authEmail = user.email?.trim()?.takeIf { it.isNotBlank() }
+                ?: user.providerData
+                    .firstOrNull { it.providerId == "google.com" && !it.email.isNullOrBlank() }
+                    ?.email
+                    ?.trim()
+            return authEmail.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) && user.isEmailVerified
+        }
+    }
+
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -93,19 +125,92 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun verifyAdminStatus(uid: String, email: String?, emailVerified: Boolean): Boolean {
-        // Server-verified /admins/{uid} document lookup (never trusts client-submitted profile fields)
-        return try {
-            val doc = db.collection("admins").document(uid).get().await()
-            if (doc.exists()) return true
-            // Verified bootstrap account matching firestore.rules
-            email == "infinityauto5o@gmail.com" && emailVerified
+    suspend fun verifyAdminStatus(
+        user: FirebaseUser,
+        forceRefreshToken: Boolean = false,
+    ): AdminCheckResult {
+        // Fast path: server-verified Firebase Auth bootstrap email claim (matches firestore.rules)
+        // Never block behind Firestore profile/admins network calls when already verified.
+        if (isVerifiedBootstrapAdmin(user)) {
+            return AdminCheckResult(
+                isAdmin = true,
+                detail = "Verified via bootstrap admin account.",
+            )
+        }
+
+        // Check server-signed ID token claims (exact source firestore.rules evaluates).
+        val claims: Map<String, Any?>? = try {
+            withTimeoutOrNull(5_000L) {
+                user.getIdToken(forceRefreshToken).await().claims
+            }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            email == "infinityauto5o@gmail.com" && emailVerified
+        } catch (e: Exception) {
+            Log.w(ADMIN_TAG, "ID token check failed: ${e.message}")
+            null
+        }
+        if (isVerifiedBootstrapAdmin(user, claims)) {
+            return AdminCheckResult(
+                isAdmin = true,
+                detail = "Verified via Firebase Auth token claim.",
+            )
+        }
+
+        if (forceRefreshToken) {
+            try {
+                withTimeoutOrNull(5_000L) { user.reload().await() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(ADMIN_TAG, "Auth reload failed: ${e.message}")
+            }
+            if (isVerifiedBootstrapAdmin(user, claims)) {
+                return AdminCheckResult(
+                    isAdmin = true,
+                    detail = "Verified after reloading Firebase Auth.",
+                )
+            }
+        }
+
+        // Server-verified /admins/{uid} document lookup with timeout (never hangs forever).
+        return try {
+            val doc = withTimeoutOrNull(6_000L) {
+                db.collection("admins").document(user.uid).get().await()
+            }
+            when {
+                doc == null -> AdminCheckResult(
+                    isAdmin = false,
+                    detail = "Firestore /admins/${user.uid} lookup timed out (check connection/App Check).",
+                )
+                doc.exists() -> AdminCheckResult(
+                    isAdmin = true,
+                    detail = "Verified via /admins/${user.uid}.",
+                )
+                else -> {
+                    val resolvedEmail = (claims?.get("email") as? String) ?: user.email ?: "none"
+                    val verified = (claims?.get("email_verified") == true) || user.isEmailVerified
+                    AdminCheckResult(
+                        isAdmin = false,
+                        detail = "No /admins/${user.uid} doc found (email=$resolvedEmail, verified=$verified).",
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(ADMIN_TAG, "Admin doc lookup failed: ${e.message}")
+            AdminCheckResult(
+                isAdmin = false,
+                detail = "Admin check failed: ${e.javaClass.simpleName}",
+            )
         }
     }
+
+    fun observeAdminDocExists(uid: String): Flow<Boolean> =
+        db.collection("admins").document(uid)
+            .snapshots()
+            .map { it.exists() }
+            .logFirestoreErrors(OperationType.GET, "admins/$uid", uid)
 
     fun observeUserProfile(uid: String): Flow<UserProfile?> =
         db.collection("users").document(uid)

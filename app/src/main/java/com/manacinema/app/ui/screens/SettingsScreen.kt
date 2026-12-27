@@ -53,6 +53,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,13 +83,18 @@ import com.manacinema.app.ui.theme.ManaTextSecondary
 @Composable
 fun SettingsScreen(
     userProfile: UserProfile?,
+    accountUid: String,
     fallbackEmail: String,
+    emailVerified: Boolean,
     fallbackName: String,
     fallbackPhoto: String?,
     isAdminVerified: Boolean,
+    adminCheckDetail: String,
     appConfig: AppConfig,
     watchlist: List<WatchlistEntry>,
     onOpenAdminPanel: () -> Unit,
+    onRecheckAdminAccess: () -> Unit,
+    onCopyMessage: (String) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenNotifications: () -> Unit,
     onItemClick: (CatalogItem) -> Unit,
@@ -92,9 +102,11 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var showPrefsDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showVersionDialog by remember { mutableStateOf(false) }
+    var showAdminDiagDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -263,6 +275,16 @@ fun SettingsScreen(
                 onClick = { showVersionDialog = true },
             )
         }
+        if (!isAdminVerified) {
+            item {
+                SettingsRow(
+                    Icons.Rounded.VerifiedUser,
+                    "Account UID & Admin Check",
+                    "View UID or recheck server-verified admin access",
+                    onClick = { showAdminDiagDialog = true },
+                )
+            }
+        }
 
         item {
             Spacer(Modifier.height(8.dp))
@@ -361,6 +383,71 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showVersionDialog = false }) { Text("Close", color = ManaPrimary) }
+            },
+        )
+    }
+
+    if (showAdminDiagDialog) {
+        val dbId = context.getString(com.manacinema.app.R.string.firestore_database_id)
+        AlertDialog(
+            onDismissRequest = { showAdminDiagDialog = false },
+            containerColor = ManaSurfaceElevated,
+            title = { Text("Account UID & Admin Check", color = ManaTextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Email: ${fallbackEmail.ifBlank { "(none)" }}",
+                        color = ManaTextPrimary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "Email verified: $emailVerified",
+                        color = if (emailVerified) ManaSuccess else ManaPrimary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "UID: $accountUid",
+                        color = ManaHighlightCyan,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Text(
+                        "Firestore DB: $dbId",
+                        color = ManaTextSecondary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    if (adminCheckDetail.isNotBlank()) {
+                        Text(
+                            "Status: $adminCheckDetail",
+                            color = ManaTextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText("Mana Cinema UID", accountUid))
+                            onCopyMessage("UID copied to clipboard.")
+                        },
+                        border = BorderStroke(1.dp, ManaBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, null, tint = ManaTextPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Copy UID", color = ManaTextPrimary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onRecheckAdminAccess()
+                        showAdminDiagDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ManaPrimary),
+                ) { Text("Recheck Now", color = Color.White) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAdminDiagDialog = false }) { Text("Close", color = ManaTextSecondary) }
             },
         )
     }

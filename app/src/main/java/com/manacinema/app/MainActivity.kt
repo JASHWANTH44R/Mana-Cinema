@@ -167,6 +167,7 @@ private fun AuthenticatedManaCinemaApp(currentUser: FirebaseUser) {
     val chatViewModel: ChatViewModel = viewModel(key = "${currentUser.uid}_chat")
 
     val isAdminVerified by mainViewModel.isAdminVerified.collectAsStateWithLifecycle()
+    val adminCheckDetail by mainViewModel.adminCheckDetail.collectAsStateWithLifecycle()
     val isAdminMode by mainViewModel.isAdminMode.collectAsStateWithLifecycle()
     val userProfile by mainViewModel.userProfile.collectAsStateWithLifecycle()
     val homeFeedState by mainViewModel.homeFeedState.collectAsStateWithLifecycle()
@@ -395,13 +396,18 @@ private fun AuthenticatedManaCinemaApp(currentUser: FirebaseUser) {
                     )
                     is UserRoute.Settings -> SettingsScreen(
                         userProfile = userProfile,
+                        accountUid = currentUser.uid,
                         fallbackEmail = currentUser.email.orEmpty(),
+                        emailVerified = currentUser.isEmailVerified,
                         fallbackName = currentUser.displayName ?: "Mana Viewer",
                         fallbackPhoto = currentUser.photoUrl?.toString(),
                         isAdminVerified = isAdminVerified,
+                        adminCheckDetail = adminCheckDetail,
                         appConfig = appConfig,
                         watchlist = watchlist,
                         onOpenAdminPanel = { mainViewModel.setAdminMode(true) },
+                        onRecheckAdminAccess = mainViewModel::recheckAdminAccess,
+                        onCopyMessage = mainViewModel::emitMessage,
                         onOpenDownloads = {
                             mainViewModel.refreshDownloadStatuses()
                             currentRoute = UserRoute.Downloads

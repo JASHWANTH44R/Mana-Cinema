@@ -54,8 +54,15 @@ class MainAppViewModel(
 
     val uid: String = currentUser.uid
 
-    private val _isAdminVerified = MutableStateFlow(false)
+    private val _isAdminVerified = MutableStateFlow(
+        FirestoreRepository.isVerifiedBootstrapAdmin(currentUser)
+    )
     val isAdminVerified: StateFlow<Boolean> = _isAdminVerified.asStateFlow()
+
+    private val _adminCheckDetail = MutableStateFlow(
+        if (_isAdminVerified.value) "Verified via bootstrap admin account." else "Checking admin access..."
+    )
+    val adminCheckDetail: StateFlow<String> = _adminCheckDetail.asStateFlow()
 
     private val _isAdminMode = MutableStateFlow(false)
     val isAdminMode: StateFlow<Boolean> = _isAdminMode.asStateFlow()
@@ -151,20 +158,44 @@ class MainAppViewModel(
     }
 
     private fun bootstrap() {
+        if (_isAdminVerified.value) {
+            startAdminStreams()
+        }
         viewModelScope.launch {
             firestoreRepo.ensureUserProfile(currentUser)
-            val verifiedAdmin = firestoreRepo.verifyAdminStatus(
-                uid = currentUser.uid,
-                email = currentUser.email,
-                emailVerified = currentUser.isEmailVerified,
-            )
-            _isAdminVerified.value = verifiedAdmin
-            if (verifiedAdmin) {
+        }
+        viewModelScope.launch {
+            val result = firestoreRepo.verifyAdminStatus(currentUser, forceRefreshToken = false)
+            _adminCheckDetail.value = result.detail
+            if (result.isAdmin) {
+                _isAdminVerified.value = true
+                startAdminStreams()
+            }
+        }
+        firestoreRepo.observeAdminDocExists(uid).collectSafely("adminDoc") { exists ->
+            if (exists) {
+                _isAdminVerified.value = true
+                _adminCheckDetail.value = "Verified via /admins/$uid."
                 startAdminStreams()
             }
         }
         startUserStreams()
         refreshHomeFeed()
+    }
+
+    fun recheckAdminAccess() {
+        viewModelScope.launch {
+            _adminCheckDetail.value = "Checking admin access..."
+            val result = firestoreRepo.verifyAdminStatus(currentUser, forceRefreshToken = true)
+            _adminCheckDetail.value = result.detail
+            if (result.isAdmin) {
+                _isAdminVerified.value = true
+                startAdminStreams()
+                emitMessage("Admin Console unlocked.")
+            } else {
+                emitMessage(result.detail)
+            }
+        }
     }
 
     private fun <T> Flow<T>.collectSafely(label: String, onValue: (T) -> Unit) {
