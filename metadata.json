@@ -1,0 +1,6 @@
+{
+  "name": "Mana Cinema",
+  "description": "Cinematic streaming catalogue app, AI concierge, and secure mobile admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

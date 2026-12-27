@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and preferences. PII restricted to owner and verified admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Matches Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "photoUrl": { "type": "string", "format": "uri" },
+        "role": { "type": "string", "enum": ["USER", "ADMIN"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "membership": { "type": "string", "enum": ["FREE", "PREMIUM"] },
+        "preferredLanguage": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "role", "status", "membership", "createdAt", "updatedAt"]
+    },
+    "ApiSourceConfig": {
+      "title": "ApiSourceConfig",
+      "description": "Publicly readable non-secret API provider metadata managed by admins.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "adapterType": { "type": "string", "enum": ["CINEDHEU", "MOVIEBOX", "CUSTOM_REST"] },
+        "baseUrl": { "type": "string", "format": "uri" },
+        "enabled": { "type": "boolean" },
+        "priority": { "type": "integer" },
+        "categories": { "type": "array" },
+        "healthStatus": { "type": "string", "enum": ["UNKNOWN", "ONLINE", "DEGRADED", "OFFLINE"] },
+        "lastLatencyMs": { "type": "integer" },
+        "lastError": { "type": "string" },
+        "lastCheckedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "adapterType", "baseUrl", "enabled", "priority", "categories", "healthStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "VisibilityPolicy": {
+      "title": "VisibilityPolicy",
+      "description": "Global content visibility policy using generation counter for bulk precedence.",
+      "type": "object",
+      "properties": {
+        "globalHidden": { "type": "boolean" },
+        "hiddenCategories": { "type": "array" },
+        "generation": { "type": "integer" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["globalHidden", "hiddenCategories", "generation", "updatedBy", "updatedAt"]
+    },
+    "VisibilityOverride": {
+      "title": "VisibilityOverride",
+      "description": "Per-item visibility status and admin metadata overrides.",
+      "type": "object",
+      "properties": {
+        "canonicalKey": { "type": "string" },
+        "providerId": { "type": "string" },
+        "contentUrl": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["MOVIE", "SERIES", "ANIME", "LIVE_TV"] },
+        "status": { "type": "string", "enum": ["PUBLISHED", "HIDDEN", "DRAFT"] },
+        "policyGeneration": { "type": "integer" },
+        "featured": { "type": "boolean" },
+        "customPosterUrl": { "type": "string" },
+        "customBackdropUrl": { "type": "string" },
+        "customSynopsis": { "type": "string" },
+        "customQuality": { "type": "string" },
+        "customLanguage": { "type": "string" },
+        "genres": { "type": "array" },
+        "downloadable": { "type": "boolean" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["canonicalKey", "providerId", "title", "type", "status", "policyGeneration", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "DownloadPolicyConfig": {
+      "title": "DownloadPolicyConfig",
+      "description": "Centralized download permissions policy.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "moviesEnabled": { "type": "boolean" },
+        "seriesEnabled": { "type": "boolean" },
+        "animeEnabled": { "type": "boolean" },
+        "maxConcurrent": { "type": "integer" },
+        "maxFileSizeGb": { "type": "integer" },
+        "blockedSourceIds": { "type": "array" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "moviesEnabled", "seriesEnabled", "animeEnabled", "maxConcurrent", "maxFileSizeGb", "updatedBy", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Remote app versioning, update prompts, and maintenance schedule.",
+      "type": "object",
+      "properties": {
+        "latestVersion": { "type": "string" },
+        "minSupportedVersion": { "type": "string" },
+        "forceUpdate": { "type": "boolean" },
+        "updateMessage": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "scheduledDowntime": { "type": "string" },
+        "timezone": { "type": "string" },
+        "statusMessage": { "type": "string" },
+        "releaseRepoUrl": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["latestVersion", "minSupportedVersion", "forceUpdate", "maintenanceMode", "updatedBy", "updatedAt"]
+    },
+    "WatchlistEntry": {
+      "title": "WatchlistEntry",
+      "description": "User saved movie/series watchlist item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "canonicalId": { "type": "string" },
+        "providerId": { "type": "string" },
+        "contentUrl": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["MOVIE", "SERIES", "ANIME", "LIVE_TV"] },
+        "posterUrl": { "type": "string" },
+        "year": { "type": "string" },
+        "rating": { "type": "string" },
+        "quality": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "canonicalId", "providerId", "title", "type", "createdAt"]
+    },
+    "WatchProgressEntry": {
+      "title": "WatchProgressEntry",
+      "description": "User continue-watching progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "canonicalId": { "type": "string" },
+        "providerId": { "type": "string" },
+        "contentUrl": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "episodeTag": { "type": "string" },
+        "progressPercent": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "canonicalId", "providerId", "title", "progressPercent", "updatedAt"]
+    },
+    "DownloadTaskRecord": {
+      "title": "DownloadTaskRecord",
+      "description": "Authorized user download record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "canonicalId": { "type": "string" },
+        "providerId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string" },
+        "quality": { "type": "string" },
+        "fileSizeLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["QUEUED", "DOWNLOADING", "PAUSED", "COMPLETED", "FAILED", "CANCELLED"] },
+        "progressPercent": { "type": "integer" },
+        "downloadManagerId": { "type": "integer" },
+        "localFileName": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "canonicalId", "providerId", "title", "status", "progressPercent", "createdAt", "updatedAt"]
+    },
+    "AppNotificationRecord": {
+      "title": "AppNotificationRecord",
+      "description": "Admin broadcast announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "audience": { "type": "string", "enum": ["ALL", "FREE", "PREMIUM"] },
+        "scheduledFor": { "type": "string" },
+        "status": { "type": "string", "enum": ["SENT", "SCHEDULED"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "audience", "status", "createdBy", "createdAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable admin audit trail record.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "outcome": { "type": "string", "enum": ["SUCCESS", "DENIED", "FAILED"] },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "target", "outcome", "createdAt"]
+    },
+    "ApiHealthCheckRecord": {
+      "title": "ApiHealthCheckRecord",
+      "description": "Provider health diagnostic record.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ONLINE", "DEGRADED", "OFFLINE"] },
+        "httpCode": { "type": "integer" },
+        "latencyMs": { "type": "integer" },
+        "summary": { "type": "string" },
+        "checkedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceId", "sourceName", "status", "httpCode", "latencyMs", "summary", "checkedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "User profiles isolated to owner and admins" },
+    "/users/{userId}/watchlist/{itemKey}": { "schema": "WatchlistEntry", "description": "User watchlist items" },
+    "/users/{userId}/watchProgress/{itemKey}": { "schema": "WatchProgressEntry", "description": "User watch progress" },
+    "/users/{userId}/downloads/{downloadKey}": { "schema": "DownloadTaskRecord", "description": "User download tasks" },
+    "/apiSources/{sourceId}": { "schema": "ApiSourceConfig", "description": "Enabled streaming provider metadata" },
+    "/contentVisibilityPolicies/{policyId}": { "schema": "VisibilityPolicy", "description": "Global visibility policy" },
+    "/contentVisibilityOverrides/{canonicalKey}": { "schema": "VisibilityOverride", "description": "Per-item visibility and metadata overrides" },
+    "/downloadPolicies/{policyId}": { "schema": "DownloadPolicyConfig", "description": "Global download policy" },
+    "/appConfiguration/{configId}": { "schema": "AppConfig", "description": "App version and maintenance config" },
+    "/notifications/{notificationId}": { "schema": "AppNotificationRecord", "description": "In-app announcements" },
+    "/adminAuditLogs/{logId}": { "schema": "AuditLogEntry", "description": "Admin audit trail" },
+    "/apiHealthChecks/{checkId}": { "schema": "ApiHealthCheckRecord", "description": "Provider health check logs" }
+  }
+}

@@ -1,0 +1,382 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Security Helpers ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isOptStringList(data, key, maxItems) {
+      return !(key in data) || (
+        data[key] is list &&
+        data[key].size() <= maxItems &&
+        (data[key].size() == 0 || data[key][0] is string)
+      );
+    }
+
+    // Admin verification relies exclusively on server-verified /admins/{uid} document
+    // or server-verified Firebase Auth email claim (email_verified == true).
+    // Client-submitted profile fields (e.g., role/email) are never trusted.
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'infinityauto5o@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    // --- Entity Validators ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['USER', 'ADMIN'] &&
+        data.status in ['ACTIVE', 'SUSPENDED'] &&
+        data.membership in ['FREE', 'PREMIUM'] &&
+        isOptString(data, 'email', 254) &&
+        isOptString(data, 'photoUrl', 1000) &&
+        isOptString(data, 'preferredLanguage', 40) &&
+        (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidApiSource(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.adapterType in ['CINEDHEU', 'MOVIEBOX', 'CUSTOM_REST'] &&
+        data.baseUrl is string && data.baseUrl.size() >= 10 && data.baseUrl.size() <= 500 &&
+        data.baseUrl.matches('^https://.*') &&
+        data.enabled is bool &&
+        data.priority is int && data.priority >= 0 && data.priority <= 1000 &&
+        data.categories is list && data.categories.size() <= 10 &&
+        (data.categories.size() == 0 || data.categories[0] is string) &&
+        data.healthStatus in ['UNKNOWN', 'ONLINE', 'DEGRADED', 'OFFLINE'] &&
+        (!('lastLatencyMs' in data) || (data.lastLatencyMs is int && data.lastLatencyMs >= 0 && data.lastLatencyMs <= 120000)) &&
+        isOptString(data, 'lastError', 300) &&
+        (!('lastCheckedAt' in data) || (data.lastCheckedAt is timestamp && data.lastCheckedAt <= request.time)) &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVisibilityPolicy(data) {
+      return data.globalHidden is bool &&
+        data.hiddenCategories is list && data.hiddenCategories.size() <= 10 &&
+        (data.hiddenCategories.size() == 0 || data.hiddenCategories[0] is string) &&
+        data.generation is int && data.generation >= 1 && data.generation <= 1000000 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVisibilityOverride(data) {
+      return data.canonicalKey is string && data.canonicalKey.size() >= 1 && data.canonicalKey.size() <= 128 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.type in ['MOVIE', 'SERIES', 'ANIME', 'LIVE_TV'] &&
+        data.status in ['PUBLISHED', 'HIDDEN', 'DRAFT'] &&
+        data.policyGeneration is int && data.policyGeneration >= 1 && data.policyGeneration <= 1000000 &&
+        (!('featured' in data) || data.featured is bool) &&
+        (!('downloadable' in data) || data.downloadable is bool) &&
+        isOptString(data, 'contentUrl', 1000) &&
+        isOptString(data, 'customPosterUrl', 1000) &&
+        isOptString(data, 'customBackdropUrl', 1000) &&
+        isOptString(data, 'customSynopsis', 2000) &&
+        isOptString(data, 'customQuality', 40) &&
+        isOptString(data, 'customLanguage', 80) &&
+        isOptStringList(data, 'genres', 12) &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDownloadPolicy(data) {
+      return data.enabled is bool &&
+        data.moviesEnabled is bool &&
+        data.seriesEnabled is bool &&
+        data.animeEnabled is bool &&
+        data.maxConcurrent is int && data.maxConcurrent >= 1 && data.maxConcurrent <= 10 &&
+        data.maxFileSizeGb is int && data.maxFileSizeGb >= 1 && data.maxFileSizeGb <= 50 &&
+        isOptStringList(data, 'blockedSourceIds', 20) &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppConfig(data) {
+      return data.latestVersion is string && data.latestVersion.size() >= 1 && data.latestVersion.size() <= 30 &&
+        data.minSupportedVersion is string && data.minSupportedVersion.size() >= 1 && data.minSupportedVersion.size() <= 30 &&
+        data.forceUpdate is bool &&
+        data.maintenanceMode is bool &&
+        isOptString(data, 'updateMessage', 500) &&
+        isOptString(data, 'maintenanceMessage', 500) &&
+        isOptString(data, 'scheduledDowntime', 100) &&
+        isOptString(data, 'timezone', 60) &&
+        isOptString(data, 'statusMessage', 240) &&
+        isOptString(data, 'releaseRepoUrl', 400) &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchlistEntry(data, userId) {
+      return data.userId == userId &&
+        data.canonicalId is string && data.canonicalId.size() >= 1 && data.canonicalId.size() <= 128 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.type in ['MOVIE', 'SERIES', 'ANIME', 'LIVE_TV'] &&
+        isOptString(data, 'contentUrl', 1000) &&
+        isOptString(data, 'posterUrl', 1000) &&
+        isOptString(data, 'year', 10) &&
+        isOptString(data, 'rating', 20) &&
+        isOptString(data, 'quality', 40) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidWatchProgressEntry(data, userId) {
+      return data.userId == userId &&
+        data.canonicalId is string && data.canonicalId.size() >= 1 && data.canonicalId.size() <= 128 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        isOptString(data, 'contentUrl', 1000) &&
+        isOptString(data, 'type', 20) &&
+        isOptString(data, 'posterUrl', 1000) &&
+        isOptString(data, 'episodeTag', 60) &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDownloadTask(data, userId) {
+      return data.userId == userId &&
+        data.canonicalId is string && data.canonicalId.size() >= 1 && data.canonicalId.size() <= 128 &&
+        data.providerId is string && data.providerId.size() >= 1 && data.providerId.size() <= 80 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.status in ['QUEUED', 'DOWNLOADING', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELLED'] &&
+        data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        isOptString(data, 'type', 20) &&
+        isOptString(data, 'quality', 40) &&
+        isOptString(data, 'fileSizeLabel', 40) &&
+        (!('downloadManagerId' in data) || data.downloadManagerId is int) &&
+        isOptString(data, 'localFileName', 200) &&
+        isOptString(data, 'errorMessage', 300) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 600 &&
+        data.audience in ['ALL', 'FREE', 'PREMIUM'] &&
+        data.status in ['SENT', 'SCHEDULED'] &&
+        isOptString(data, 'scheduledFor', 80) &&
+        data.createdBy is string && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.actorUid == request.auth.uid &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 100 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 160 &&
+        data.outcome in ['SUCCESS', 'DENIED', 'FAILED'] &&
+        isOptString(data, 'actorEmail', 254) &&
+        isOptString(data, 'details', 500) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidHealthCheck(data) {
+      return data.sourceId is string && data.sourceId.size() >= 1 && data.sourceId.size() <= 128 &&
+        data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 80 &&
+        data.status in ['ONLINE', 'DEGRADED', 'OFFLINE'] &&
+        data.httpCode is int && data.httpCode >= 0 && data.httpCode <= 599 &&
+        data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 120000 &&
+        data.summary is string && data.summary.size() <= 300 &&
+        data.checkedBy == request.auth.uid &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Trusted Admin Registry (read-own only; never client-writable) ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Users (PII isolated to owner or verified admin) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Users can create their own profile ONLY with role == 'USER', status == 'ACTIVE', membership == 'FREE'
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().role == 'USER' &&
+        incoming().status == 'ACTIVE' &&
+        incoming().membership == 'FREE' &&
+        incoming().keys().hasAll(['userId', 'displayName', 'role', 'status', 'membership', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'status', 'membership', 'preferredLanguage', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        (isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().membership == existing().membership &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'preferredLanguage', 'notificationsEnabled', 'updatedAt'])) ||
+        (isAdmin() &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'membership', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // User Watchlist subcollection
+      match /watchlist/{itemKey} {
+        allow get: if isValidId(userId) && isValidId(itemKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemKey) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'canonicalId', 'providerId', 'title', 'type', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'canonicalId', 'providerId', 'contentUrl', 'title', 'type', 'posterUrl', 'year', 'rating', 'quality', 'createdAt']) &&
+          isValidWatchlistEntry(incoming(), userId);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(itemKey) && isOwner(userId);
+      }
+
+      // User Watch Progress subcollection
+      match /watchProgress/{itemKey} {
+        allow get: if isValidId(userId) && isValidId(itemKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemKey) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'canonicalId', 'providerId', 'title', 'progressPercent', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'canonicalId', 'providerId', 'contentUrl', 'title', 'type', 'posterUrl', 'episodeTag', 'progressPercent', 'updatedAt']) &&
+          isValidWatchProgressEntry(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(itemKey) && isOwner(userId) &&
+          isValidWatchProgressEntry(incoming(), userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['contentUrl', 'title', 'type', 'posterUrl', 'episodeTag', 'progressPercent', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(itemKey) && isOwner(userId);
+      }
+
+      // User Downloads subcollection
+      match /downloads/{downloadKey} {
+        allow get: if isValidId(userId) && isValidId(downloadKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(downloadKey) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'canonicalId', 'providerId', 'title', 'status', 'progressPercent', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'canonicalId', 'providerId', 'title', 'type', 'quality', 'fileSizeLabel', 'status', 'progressPercent', 'downloadManagerId', 'localFileName', 'errorMessage', 'createdAt', 'updatedAt']) &&
+          isValidDownloadTask(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(downloadKey) && isOwner(userId) &&
+          isValidDownloadTask(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'progressPercent', 'downloadManagerId', 'localFileName', 'errorMessage', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(downloadKey) && isOwner(userId);
+      }
+    }
+
+    // --- API Sources (non-secret provider metadata; admin-only writes) ---
+    match /apiSources/{sourceId} {
+      allow get: if isSignedIn() && isValidId(sourceId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(sourceId) &&
+        incoming().keys().hasAll(['name', 'adapterType', 'baseUrl', 'enabled', 'priority', 'categories', 'healthStatus', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'adapterType', 'baseUrl', 'enabled', 'priority', 'categories', 'healthStatus', 'lastLatencyMs', 'lastError', 'lastCheckedAt', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidApiSource(incoming());
+      allow update: if isAdmin() && isValidId(sourceId) &&
+        isValidApiSource(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'adapterType', 'baseUrl', 'enabled', 'priority', 'categories', 'healthStatus', 'lastLatencyMs', 'lastError', 'lastCheckedAt', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(sourceId);
+    }
+
+    // --- Content Visibility Policies ---
+    match /contentVisibilityPolicies/{policyId} {
+      allow get: if isSignedIn() && isValidId(policyId);
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(policyId) &&
+        incoming().keys().hasAll(['globalHidden', 'hiddenCategories', 'generation', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['globalHidden', 'hiddenCategories', 'generation', 'updatedBy', 'updatedAt']) &&
+        isValidVisibilityPolicy(incoming());
+      allow delete: if false;
+    }
+
+    // --- Content Visibility Overrides & Admin Metadata ---
+    match /contentVisibilityOverrides/{canonicalKey} {
+      allow get: if isSignedIn() && isValidId(canonicalKey);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(canonicalKey) &&
+        incoming().keys().hasAll(['canonicalKey', 'providerId', 'title', 'type', 'status', 'policyGeneration', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['canonicalKey', 'providerId', 'contentUrl', 'title', 'type', 'status', 'policyGeneration', 'featured', 'customPosterUrl', 'customBackdropUrl', 'customSynopsis', 'customQuality', 'customLanguage', 'genres', 'downloadable', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidVisibilityOverride(incoming());
+      allow update: if isAdmin() && isValidId(canonicalKey) &&
+        isValidVisibilityOverride(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['contentUrl', 'title', 'type', 'status', 'policyGeneration', 'featured', 'customPosterUrl', 'customBackdropUrl', 'customSynopsis', 'customQuality', 'customLanguage', 'genres', 'downloadable', 'updatedBy', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(canonicalKey);
+    }
+
+    // --- Download Policies ---
+    match /downloadPolicies/{policyId} {
+      allow get: if isSignedIn() && isValidId(policyId);
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(policyId) &&
+        incoming().keys().hasAll(['enabled', 'moviesEnabled', 'seriesEnabled', 'animeEnabled', 'maxConcurrent', 'maxFileSizeGb', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['enabled', 'moviesEnabled', 'seriesEnabled', 'animeEnabled', 'maxConcurrent', 'maxFileSizeGb', 'blockedSourceIds', 'updatedBy', 'updatedAt']) &&
+        isValidDownloadPolicy(incoming());
+      allow delete: if false;
+    }
+
+    // --- App Configuration (versioning & maintenance) ---
+    match /appConfiguration/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if false;
+      allow create, update: if isAdmin() && isValidId(configId) &&
+        incoming().keys().hasAll(['latestVersion', 'minSupportedVersion', 'forceUpdate', 'maintenanceMode', 'updatedBy', 'updatedAt']) &&
+        incoming().keys().hasOnly(['latestVersion', 'minSupportedVersion', 'forceUpdate', 'updateMessage', 'maintenanceMode', 'maintenanceMessage', 'scheduledDowntime', 'timezone', 'statusMessage', 'releaseRepoUrl', 'updatedBy', 'updatedAt']) &&
+        isValidAppConfig(incoming());
+      allow delete: if false;
+    }
+
+    // --- Notifications ---
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId);
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(notificationId) &&
+        incoming().keys().hasAll(['title', 'message', 'audience', 'status', 'createdBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['title', 'message', 'audience', 'scheduledFor', 'status', 'createdBy', 'createdAt']) &&
+        isValidNotification(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // --- Immutable Admin Audit Logs ---
+    match /adminAuditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) &&
+        incoming().keys().hasAll(['actorUid', 'action', 'target', 'outcome', 'createdAt']) &&
+        incoming().keys().hasOnly(['actorUid', 'actorEmail', 'action', 'target', 'outcome', 'details', 'createdAt']) &&
+        isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // --- API Health Check Logs ---
+    match /apiHealthChecks/{checkId} {
+      allow get: if isAdmin() && isValidId(checkId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(checkId) &&
+        incoming().keys().hasAll(['sourceId', 'sourceName', 'status', 'httpCode', 'latencyMs', 'summary', 'checkedBy', 'createdAt']) &&
+        incoming().keys().hasOnly(['sourceId', 'sourceName', 'status', 'httpCode', 'latencyMs', 'summary', 'checkedBy', 'createdAt']) &&
+        isValidHealthCheck(incoming());
+      allow update, delete: if false;
+    }
+  }
+}
